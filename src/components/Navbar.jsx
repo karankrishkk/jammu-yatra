@@ -1,4 +1,4 @@
-
+import { Link } from "react-router-dom"
 export default function Navbar() {
     return (
         <nav className="navbar navbar-expand-lg navbar-dark bg-dark opacity-75 sticky-top shadow-lg">
@@ -38,6 +38,10 @@ export default function Navbar() {
                         <a className="nav-link" href="#contact">
                             Contact
                         </a>
+
+                        <Link className="btn btn-warning nav-link active text-dark" to="/admin">
+                            Admin Login
+                        </Link>
 
                         <a className="btn btn-danger nav-link active" href="#booking">
                             Book Trip
