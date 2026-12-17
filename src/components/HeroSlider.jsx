@@ -1,8 +1,9 @@
+
 import { useEffect, useState } from "react";
 
-import jammu from "../assets/jammu.png";
-import patnitop from "../assets/patnitop.png";
-import mansar from "../assets/mansar.png";
+import jammu from "../assets/jammu.webp";
+import patnitop from "../assets/patnitop.webp";
+import mansar from "../assets/mansar.webp";
 
 const slides = [
     {
@@ -22,24 +23,25 @@ const slides = [
     },
 ];
 
-export default function HeroSlider(){
-    const [currentIndex, setCurrentindex] = useState(0);
+export default function HeroSlider() {
+    const [currentIndex, setCurrentIndex] = useState(0);
 
     useEffect(() => {
         const timer = setInterval(() => {
-            setCurrentindex((previousIndex) =>
+            setCurrentIndex((previousIndex) =>
                 (previousIndex + 1) % slides.length
             );
         }, 5000);
+
         return () => clearInterval(timer);
     }, []);
 
     const currentSlide = slides[currentIndex];
 
-    return(
+    return (
         <section
             className="hero-slider"
-            style={{backgroundImage: `url(${currentSlide.image})`}}
+            style={{ backgroundImage: `url(${currentSlide.image})` }}
         >
             <div className="hero overlay">
                 <p className="text-uppercase fw-bold">
@@ -54,7 +56,8 @@ export default function HeroSlider(){
                     {currentSlide.description}
                 </p>
 
-                <button 
+                <button
+                    type="button"
                     className="btn btn-warning btn-lg mt-3"
                     onClick={() =>
                         document.getElementById("packages")?.scrollIntoView({
@@ -67,11 +70,13 @@ export default function HeroSlider(){
 
                 <div className="mt-4">
                     {slides.map((slide, index) => (
-                        <button 
+                        <button
+                            type="button"
                             key={slide.title}
-                            className={`slider-dot ${index === currentIndex ? " active" : ""}`}
-                            onClick={() => setCurrentindex(index)}
-                            aria-label={'Show slide ${index + 1}'}
+                            className={`slider-dot ${index === currentIndex ? "active" : ""}`}
+                            onClick={() => setCurrentIndex(index)}
+                            aria-label={`Show slide ${index + 1}`}
+                            aria-current={index === currentIndex ? "true" : undefined}
                         />
                     ))}
                 </div>

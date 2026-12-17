@@ -1,5 +1,8 @@
 
 export default function Footer() {
+
+  const currentYear = 2026;
+
   return (
     <footer id="contact" className="bg-dark text-light py-5 mt-5">
       <div className="container">
@@ -37,7 +40,7 @@ export default function Footer() {
         <hr className="border-secondary my-4" />
 
         <p className="text-center text-secondary mb-0">
-          © {new Date().getFullYear()} Jammu Yatra. All rights reserved.
+          © {currentYear} Jammu Yatra. All rights reserved.
         </p>
       </div>
     </footer>
