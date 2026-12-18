@@ -11,6 +11,8 @@ const helmet = require("helmet");
 const { rateLimit } = require("express-rate-limit");
 const mongoose = require("mongoose");
 const Booking = require("./models/Booking");
+const PushSubscription = require("./models/PushSubscription");
+const webPush = require("./config/push")
 const bcrypt = require("bcryptjs");
 const Admin = require("./models/Admin");
 const jwt = require("jsonwebtoken");
@@ -105,6 +107,13 @@ app.get("/api/packages", (req, res) => {
     });
 });
 
+app.get("/api/notifications/public-key", (req, res) => {
+    return res.status(200).json({
+        success: true,
+        publicKey: process.env.VAPID_PUBLIC_KEY
+    });
+});
+
 app.post("/api/admin/login", loginLimiter, async (req, res) => {
     try {
         if (
@@ -186,6 +195,82 @@ app.post("/api/admin/login", loginLimiter, async (req, res) => {
     }
 });
 
+app.post("/api/notifications/subscribe", protectAdmin, async (req, res) => {
+    try {
+        const subscription = req.body;
+
+        if (
+            !subscription ||
+            typeof subscription.endpoint !== "string" ||
+            !subscription.keys ||
+            typeof subscription.keys.p256dh !== "string" ||
+            typeof subscription.keys.auth !== "string"
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid push subscription!"
+            });
+        }
+
+        await PushSubscription.findOneAndUpdate(
+            { endpoint: subscription.endpoint },
+            {
+                endpoint: subscription.endpoint,
+                keys: {
+                    p256dh: subscription.keys.p256dh,
+                    auth: subscription.keys.auth
+                }
+            },
+            { upsert: true, new: true, runValidators: true }
+        );
+
+        return res.status(201).json({
+            success: true,
+            message: "Notifications enabled successfully!"
+        });
+
+    } catch (error) {
+        console.error("Save push subscription error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Could not enable notifications!"
+        });
+    }
+});
+
+app.delete("/api/notifications/subscribe", protectAdmin, async (req, res) => {
+
+    try {
+        const { endpoint } = req.body;
+
+        if (typeof endpoint !== "string" || !endpoint.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid subscription endpoint!"
+            });
+        }
+
+        await PushSubscription.findOneAndDelete({
+            endpoint: endpoint
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: "Notifications disabled successfully!"
+        });
+
+    } catch (error) {
+        console.error("Delete push subscription error:", error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Could not disable notifications!"
+        });
+    }
+
+});
+
 app.post("/api/bookings", bookingLimiter, async (req, res) => {
     if (
         !req.body ||
@@ -211,7 +296,41 @@ app.post("/api/bookings", bookingLimiter, async (req, res) => {
             estimatedBudget: req.body.estimatedBudget
         };
 
-        const booking = await Booking.create(bookingData);
+    const booking = await Booking.create(bookingData);
+        
+    try {
+        const subscriptions = await PushSubscription.find();
+
+        const notificationPayload = JSON.stringify({
+            title: "Trikuta Travels - New Booking!",
+            body: "A new customer booking has been received. Open your admin dashboard to view details.",
+            url: "/admin/dashboard"
+        });
+
+        const results = await Promise.allSettled(
+            subscriptions.map((subscription) =>
+                webPush.sendNotification(
+                    subscription,
+                    notificationPayload
+                )
+            )
+        );
+
+        results.forEach((result, index) => {
+            if (result.status === "fulfilled") {
+                console.log(`Push notification sent to device ${index + 1}`);
+            } else {
+                console.error(
+                    `Push notification failed for device ${index + 1}:`,
+                    result.reason.statusCode,
+                    result.reason.message
+                );
+            }
+        });
+
+    } catch (error) {
+        console.error("Push notification error:", error.message);
+    }
 
         return res.status(201).json({
             success: true,

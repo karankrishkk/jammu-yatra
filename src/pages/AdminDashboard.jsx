@@ -2,10 +2,49 @@
 import { useEffect, useState } from "react";
 import API_BASE_URL from "../api";
 
+// Convert VAPID public key into the format required by the browser
+function urlBase64ToUint8Array(base64String) {
+    const padding = "=".repeat((4 - base64String.length % 4) % 4);
+
+    const base64 = (base64String + padding)
+        .replace(/-/g, "+")
+        .replace(/_/g, "/");
+
+    const rawData = window.atob(base64);
+
+    return Uint8Array.from(
+        [...rawData].map((char) => char.charCodeAt(0))
+    );
+}
+
 export default function AdminDashboard({ token, onLogout }) {
     const [bookings, setBookings] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+
+    // Notification states
+    const [notificationEnabled, setNotificationEnabled] = useState(false);
+    const [notificationLoading, setNotificationLoading] = useState(false);
+    const [notificationMessage, setNotificationMessage] = useState("");
+
+    // Check existing notification subscription
+    useEffect(() => {
+        const checkNotificationStatus = async () => {
+            try {
+                if (!("serviceWorker" in navigator)) return;
+
+                const registration = await navigator.serviceWorker.ready;
+                const subscription =
+                    await registration.pushManager.getSubscription();
+
+                setNotificationEnabled(Boolean(subscription));
+            } catch (error) {
+                console.error("Notification status check failed:", error);
+            }
+        };
+
+        checkNotificationStatus();
+    }, []);
 
     // Fetch all bookings from backend
     useEffect(() => {
@@ -41,6 +80,146 @@ export default function AdminDashboard({ token, onLogout }) {
 
         fetchBookings();
     }, [token]);
+
+    // Enable browser push notifications
+    const enableNotifications = async () => {
+        setNotificationLoading(true);
+        setNotificationMessage("");
+
+        try {
+            if (!("Notification" in window)) {
+                throw new Error("This browser does not support notifications!");
+            }
+
+            if (!("serviceWorker" in navigator)) {
+                throw new Error("Service Worker is not supported!");
+            }
+
+            const permission = await Notification.requestPermission();
+
+            if (permission !== "granted") {
+                throw new Error(
+                    "Notification permission was not granted. Please allow notifications in browser settings."
+                );
+            }
+
+            // Wait until Service Worker is ready
+            const registration = await navigator.serviceWorker.ready;
+
+            // Get public VAPID key from backend
+            const keyResponse = await fetch(
+                `${API_BASE_URL}/api/notifications/public-key`
+            );
+
+            const keyData = await keyResponse.json();
+
+            if (!keyResponse.ok || !keyData.publicKey) {
+                throw new Error(
+                    keyData.message || "Could not get notification public key!"
+                );
+            }
+
+            // Check whether this browser already has a subscription
+            let subscription =
+                await registration.pushManager.getSubscription();
+
+            // Create a new subscription if one does not exist
+            if (!subscription) {
+                subscription = await registration.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: urlBase64ToUint8Array(
+                        keyData.publicKey
+                    )
+                });
+            }
+
+            // Save subscription in backend
+            const response = await fetch(
+                `${API_BASE_URL}/api/notifications/subscribe`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${token}`
+                    },
+                    body: JSON.stringify(subscription.toJSON())
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    data.message || "Could not save notification subscription!"
+                );
+            }
+
+            setNotificationEnabled(true);
+            setNotificationMessage("Notifications enabled successfully!");
+
+        } catch (error) {
+            console.error("Enable notification error:", error);
+            setNotificationMessage(error.message || "Could not enable notifications!");
+
+        } finally {
+            setNotificationLoading(false);
+        }
+    };
+
+    // Disable browser push notifications
+    const disableNotifications = async () => {
+        setNotificationLoading(true);
+        setNotificationMessage("");
+
+        try {
+            const registration = await navigator.serviceWorker.ready;
+
+            const subscription =
+                await registration.pushManager.getSubscription();
+
+            if (!subscription) {
+                setNotificationEnabled(false);
+                setNotificationMessage("Notifications are already disabled!");
+                return;
+            }
+
+            // Remove subscription from backend
+            const response = await fetch(
+                `${API_BASE_URL}/api/notifications/subscribe`,
+                {
+                    method: "DELETE",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${token}`
+                    },
+                    body: JSON.stringify({
+                        endpoint: subscription.endpoint
+                    })
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    data.message || "Could not disable notifications!"
+                );
+            }
+
+            // Remove subscription from this browser
+            await subscription.unsubscribe();
+
+            setNotificationEnabled(false);
+            setNotificationMessage("Notifications disabled successfully!");
+
+        } catch (error) {
+            console.error("Disable notification error:", error);
+            setNotificationMessage(error.message || "Could not disable notifications!");
+
+        } finally {
+            setNotificationLoading(false);
+        }
+    };
 
     // Update booking status
     const updateBookingStatus = async (id, status) => {
@@ -136,6 +315,47 @@ export default function AdminDashboard({ token, onLogout }) {
                 >
                     Logout
                 </button>
+            </div>
+
+            {/* Browser Notification Settings */}
+            <div className="card shadow-sm p-3 mb-4">
+                <h5 className="fw-bold">
+                    Browser Notifications
+                </h5>
+
+                <p className="mb-2">
+                    Get notified when a new customer booking arrives.
+                </p>
+
+                <div>
+                    {notificationEnabled ? (
+                        <button
+                            className="btn btn-outline-danger"
+                            onClick={disableNotifications}
+                            disabled={notificationLoading}
+                        >
+                            {notificationLoading
+                                ? "Please wait..."
+                                : "Disable Notifications"}
+                        </button>
+                    ) : (
+                        <button
+                            className="btn btn-primary"
+                            onClick={enableNotifications}
+                            disabled={notificationLoading}
+                        >
+                            {notificationLoading
+                                ? "Please wait..."
+                                : "Enable Notifications"}
+                        </button>
+                    )}
+                </div>
+
+                {notificationMessage && (
+                    <p className="mt-2 mb-0">
+                        {notificationMessage}
+                    </p>
+                )}
             </div>
 
             {/* Booking Statistics */}
